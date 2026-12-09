@@ -148,7 +148,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         <div class="feelings-intro">
           <p class="eyebrow">Feelings Wheel</p>
           <h1>Put language to what you feel.</h1>
-          <p>Start broad, then narrow it down. On your phone, the wheel becomes a simple guided picker so you can move from a big feeling to the exact word that fits.</p>
+          <p>Start broad, then narrow it down. Tap any word on the wheel to see its definition, or use the guided picker on your phone.</p>
         </div>
         <div class="wheel-card">
           <div id="feeling-panel" class="feeling-panel">
@@ -175,9 +175,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     </section>
   </section>
 
-  <script is:inline src="https://code.highcharts.com/highcharts.js"></script>
-  <script is:inline src="https://code.highcharts.com/modules/sunburst.js"></script>
-  <script is:inline src="/lies-feelings-wheel.js"></script>
+  <script is:inline src="/lies-feelings-wheel.js?v=2"></script>
 
   <script is:inline>
     const tabButtons = Array.from(document.querySelectorAll('[data-tab]'));
@@ -494,10 +492,12 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     .feelings-intro{max-width:800px;margin-bottom:1.5rem}
     .wheel-card{position:relative;padding:1rem;background:#fff;box-shadow:0 22px 60px rgba(62,43,27,.08);overflow:hidden}
     .mobile-guided-wrap,.mobile-feelings-picker{display:none}
-    .feeling-panel{position:absolute;top:1.4rem;left:1.4rem;z-index:2;max-width:320px;padding:.8rem 1rem;border-radius:14px;background:rgba(255,255,255,.96);box-shadow:0 8px 26px rgba(0,0,0,.13);font-size:.86rem;line-height:1.4}
+    .feeling-panel{position:static;max-width:none;min-height:5.2rem;margin-bottom:.65rem;padding:.8rem 1rem;border-radius:14px;background:#f6f1e9;border:1px solid rgba(32,37,34,.06);font-size:.86rem;line-height:1.4}
     .feeling-panel strong{display:block;margin-bottom:.15rem;font-size:.95rem}.feeling-panel div{color:#66706b}
     .wheel-canvas{position:relative;width:100%;aspect-ratio:1/1;min-height:0;border-radius:18px;touch-action:pan-y!important}
-    .wheel-canvas .highcharts-container{touch-action:pan-y!important}
+    .wheel-canvas :global(.feelings-wheel-svg){display:block;width:100%;height:100%;touch-action:pan-y}
+    .wheel-canvas :global(.feeling-slice){cursor:pointer;outline:none}
+    .wheel-canvas :global(.feeling-slice:hover path),.wheel-canvas :global(.feeling-slice[aria-pressed="true"] path),.wheel-canvas :global(.feeling-slice:focus-visible path){filter:brightness(1.13);stroke:#202522;stroke-width:3}
     .wheel-next{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-top:1rem;padding:1rem 1.2rem;border-radius:16px;background:#efe5d7}
     .wheel-next span{font-weight:800}
     .muted-note{color:var(--muted)}

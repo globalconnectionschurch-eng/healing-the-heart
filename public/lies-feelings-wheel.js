@@ -161,7 +161,7 @@
     Offended:'Feeling insulted or disrespected.'
   };
 
-  let wheelChart = null;
+  let wheelSvg = null;
   let mobilePath = [];
 
   const coreColors = {
@@ -333,115 +333,104 @@
     panel.innerHTML = '<strong>' + name + '</strong>' + (desc ? '<div>' + desc + '</div>' : '');
   }
 
-  window.initHthFeelingsWheel = function initHthFeelingsWheel() {
-    const isMobile = window.matchMedia('(max-width: 800px)').matches;
-    if (isMobile) renderMobilePicker();
-
-    if (wheelChart) {
-      setTimeout(() => wheelChart.reflow(), 30);
-      return wheelChart;
-    }
-
-    const target = document.getElementById('feelings-wheel');
-    if (!target || !window.Highcharts) return null;
-
-    const chartHeight = isMobile
-      ? Math.max(300, Math.round(target.getBoundingClientRect().width))
-      : '100%';
-
-    wheelChart = window.Highcharts.chart('feelings-wheel', {
-      chart: {
-        height: chartHeight,
-        backgroundColor: 'transparent',
-        spacing: isMobile ? [4, 4, 4, 4] : [10, 10, 10, 10]
-      },
-      title: { text: '' },
-      breadcrumbs: { enabled: false },
-      series: [{
-        type: 'sunburst',
-        data: wheelData,
-        allowDrillToNode: false,
-        cursor: 'pointer',
-        point: {
-          events: {
-            mouseOver: function () { updatePanel(this); },
-            click: function () { updatePanel(this); }
-          }
-        },
-        dataLabels: {
-          rotationMode: 'auto',
-          filter: { property: 'innerArcLength', operator: '>', value: isMobile ? 26 : 16 },
-          style: {
-            fontSize: isMobile ? '9px' : '12px',
-            fontWeight: '600',
-            textOutline: 'none',
-            color: '#202522'
-          }
-        },
-        levels: [
-          {
-            level: 1,
-            levelIsConstant: true,
-            dataLabels: {
-              enabled: !isMobile,
-              style: {
-                fontSize: '14px',
-                fontWeight: '800',
-                textOutline: 'none',
-                color: '#202522'
-              }
-            }
-          },
-          {
-            level: 2,
-            colorByPoint: true,
-            dataLabels: {
-              enabled: true,
-              style: {
-                fontSize: isMobile ? '11px' : '12px',
-                fontWeight: '800',
-                textOutline: 'none',
-                color: '#202522'
-              }
-            }
-          },
-          {
-            level: 3,
-            dataLabels: {
-              enabled: !isMobile,
-              style: {
-                fontSize: '12px',
-                textOutline: 'none',
-                color: '#202522'
-              }
-            }
-          },
-          {
-            level: 4,
-            dataLabels: {
-              enabled: !isMobile,
-              style: {
-                fontSize: '12px',
-                textOutline: 'none',
-                color: '#202522'
-              }
-            }
-          }
-        ]
-      }],
-      tooltip: { enabled: false },
-      credits: { enabled: false }
+  // Use a scalable SVG with an explicit label for every segment. The radial
+  // layout gives the longer outer words the full depth of their own slice.
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const CENTER = 400;
+  const rings = [0, 84, 188, 292, 396];
+  function svgElement(tag, attributes = {}) {
+    const element = document.createElementNS(SVG_NS, tag);
+    Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, String(value)));
+    return element;
+  }
+  function polar(radius, degrees) {
+    const radians = degrees * Math.PI / 180;
+    return [CENTER + radius * Math.cos(radians), CENTER + radius * Math.sin(radians)];
+  }
+  function slicePath(inner, outer, start, end) {
+    const a = polar(outer, start), b = polar(outer, end);
+    const c = polar(inner, end), d = polar(inner, start);
+    return `M ${a.join(' ')} A ${outer} ${outer} 0 0 1 ${b.join(' ')} L ${c.join(' ')} A ${inner} ${inner} 0 0 0 ${d.join(' ')} Z`;
+  }
+  function makeWheel(target) {
+    const svg = svgElement('svg', {
+      viewBox: '0 0 800 800', width: '100%', height: '100%',
+      role: 'group', 'aria-label': 'Interactive feelings wheel. Select a feeling to read its definition.',
+      class: 'feelings-wheel-svg'
     });
+    const labels = [];
+    const center = svgElement('circle', {cx:CENTER,cy:CENTER,r:rings[1],fill:'#2ca5eb',stroke:'#26312c','stroke-width':1.2});
+    svg.appendChild(center);
+    const centerLabel = svgElement('text', {x:CENTER,y:CENTER,'text-anchor':'middle','dominant-baseline':'central','font-family':'Arial, sans-serif','font-size':23,'font-weight':700,fill:'#202522','pointer-events':'none'});
+    centerLabel.textContent = 'Feelings';
+    svg.appendChild(centerLabel);
 
-    if (isMobile) {
-      const resizeWheel = () => {
-        if (!wheelChart) return;
-        const width = target.getBoundingClientRect().width;
-        if (width > 0) wheelChart.setSize(null, Math.max(300, Math.round(width)), false);
+    function addSlice(item, depth, start, end, color) {
+      const inner = rings[depth], outer = rings[depth+1];
+      const mid = (start + end) / 2;
+      const r = (inner + outer) / 2;
+      const [x,y] = polar(r, mid);
+      const group = svgElement('g', {class:'feeling-slice',role:'button',tabindex:0,'aria-label':item.name,'data-feeling':item.name,'data-depth':depth});
+      const path = svgElement('path', {d:slicePath(inner,outer,start,end),fill:color,stroke:'#26312c','stroke-width':1.2});
+      const title = svgElement('title');
+      title.textContent = item.name + ': ' + descriptionFor(item.name);
+      group.appendChild(title);
+      group.appendChild(path);
+      // Keep radial text upright when read from either half of the circle.
+      let rotation = ((mid + 180) % 360 + 360) % 360 - 180;
+      if (rotation > 90) rotation -= 180;
+      if (rotation < -90) rotation += 180;
+      const maxFont = depth === 1 ? 22 : depth === 2 ? 19 : 17;
+      const maxWidth = outer - inner - 10;
+      const maxHeight = 2 * (inner + 5) * Math.sin((end-start) * Math.PI / 360) - 6;
+      const label = svgElement('text', {
+        x:0,y:0,transform:`translate(${x} ${y}) rotate(${rotation})`,
+        'text-anchor':'middle','dominant-baseline':'central','font-family':'Arial, sans-serif',
+        'font-size':maxFont,'font-weight':depth===1?700:600,fill:'#202522',
+        'pointer-events':'none', 'data-label':item.name
+      });
+      label.textContent = item.name;
+      group.appendChild(label);
+      svg.appendChild(group);
+      labels.push({label,maxFont,maxWidth,maxHeight});
+      const select = () => {
+        svg.querySelectorAll('.feeling-slice[aria-pressed="true"]').forEach(el=>el.setAttribute('aria-pressed','false'));
+        group.setAttribute('aria-pressed','true');
+        updatePanel(item);
       };
-      window.addEventListener('resize', resizeWheel, { passive: true });
+      group.setAttribute('aria-pressed','false');
+      group.addEventListener('pointerenter',event=>{if(event.pointerType==='mouse')updatePanel(item);});
+      group.addEventListener('focus',()=>updatePanel(item));
+      group.addEventListener('click',select);
+      group.addEventListener('keydown',event=>{
+        if(event.key==='Enter'||event.key===' '){event.preventDefault();select();}
+      });
+      const children=childrenOf(item.id||item.name);
+      children.forEach((child,index)=>{
+        const childStart=start+(end-start)*index/children.length;
+        const childEnd=start+(end-start)*(index+1)/children.length;
+        addSlice(child,depth+1,childStart,childEnd,color);
+      });
     }
+    const cores=childrenOf('root');
+    cores.forEach((item,index)=>addSlice(item,1,-90+360*index/cores.length,-90+360*(index+1)/cores.length,coreColors[item.name]));
+    target.replaceChildren(svg);
+    // Measure SVG text in the actual font and reduce only the words that need it.
+    // The viewBox scales all labels with the circle on every screen size.
+    labels.forEach(({label,maxFont,maxWidth,maxHeight})=>{
+      const width=label.getComputedTextLength();
+      const height=label.getBBox().height;
+      const scale=Math.min(1,maxWidth/Math.max(width,1),maxHeight/Math.max(height,1));
+      label.setAttribute('font-size',String(Math.floor(maxFont*scale*10)/10));
+    });
+    return svg;
+  }
 
-    return wheelChart;
+  window.initHthFeelingsWheel = function initHthFeelingsWheel() {
+    if (window.matchMedia('(max-width: 800px)').matches) renderMobilePicker();
+    const target = document.getElementById('feelings-wheel');
+    if (!target || target.getBoundingClientRect().width <= 0) return null;
+    if (!wheelSvg) wheelSvg = makeWheel(target);
+    return wheelSvg;
   };
 })();
