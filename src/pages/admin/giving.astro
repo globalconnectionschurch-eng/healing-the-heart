@@ -18,17 +18,62 @@ if (!(await isAdminRequest(Astro.request))) return Astro.redirect('/admin-login'
         <button class="button primary" type="submit">Save transaction</button><p id="result" role="status"></p>
       </form>
     </section>
-    <section class="panel"><h2>Recent giving transactions</h2><p class="hint">Use “Mark completed” only when a processor receipt confirms that a transaction succeeded but was recorded as failed.</p><div id="rows">Loading…</div></section>
+    <section class="panel">
+      <div class="transaction-head"><div><h2>Recent giving transactions</h2><p class="hint">Pending online gifts are checked automatically. Verify a gift directly with Moneris, without making a new charge.</p></div><button type="button" id="verify-all" class="button primary">Verify pending gifts</button></div>
+      <p id="verify-result" role="status" aria-live="polite"></p>
+      <div id="rows">Loading…</div>
+      <p class="hint">Only mark a transaction completed manually if you have confirmed the successful receipt in the Moneris merchant portal.</p>
+    </section>
   </main>
   <script is:inline>
     const form=document.querySelector('#form'),student=document.querySelector('#student'),rows=document.querySelector('#rows'),result=document.querySelector('#result');
     const money=c=>`$${(Number(c||0)/100).toFixed(2)}`;
-    async function load(){const a=await fetch('/api/admin/attendees');const d=await a.json();student.innerHTML='<option value="">Choose attendee…</option>'+(d.students||[]).map(s=>`<option value="${s.id}">${String(s.name).replace(/[<>]/g,'')} — ${String(s.email).replace(/[<>]/g,'')}</option>`).join('');const r=await fetch('/api/admin/giving');const g=await r.json();rows.innerHTML=(g.transactions||[]).map(t=>`<div class="row"><strong>${String(t.name||'Unknown').replace(/[<>]/g,'')}</strong><span>${money(t.amount_cents)} · ${t.method} · ${t.source}</span><small>${String(t.occurred_at).replace('T',' ').slice(0,16)} · ${t.status}${t.transaction_id?' · '+String(t.transaction_id).replace(/[<>]/g,''):''}</small>${t.status==='failed'&&t.transaction_id?`<button class="button small correct" data-tx="${String(t.transaction_id).replace(/"/g,'&quot;')}" data-student="${String(t.student_id).replace(/"/g,'&quot;')}">Mark completed</button>`:''}</div>`).join('')||'<p>No transactions yet.</p>';}
+    const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const formatDate=v=>v?new Date(v).toLocaleString('en-CA',{dateStyle:'medium',timeStyle:'short'}):'';
+    const verifyAll=document.querySelector('#verify-all'), verifyResult=document.querySelector('#verify-result');
+    let verifying=false;
+    async function loadPeople(){const a=await fetch('/api/admin/attendees');if(a.status===401){location='/admin-login';return}const d=await a.json();const selected=student.value;student.innerHTML='<option value="">Choose attendee…</option>'+(d.students||[]).map(s=>`<option value="${esc(s.id)}">${esc(s.name)} — ${esc(s.email)}</option>`).join('');student.value=selected;}
+    async function loadTransactions(){
+      const r=await fetch('/api/admin/giving',{cache:'no-store'});if(r.status===401){location='/admin-login';return}if(!r.ok)throw new Error('Unable to load transactions.');
+      const g=await r.json();
+      rows.innerHTML=(g.transactions||[]).map(t=>{
+        const m=t.moneris,v=m?.verification;
+        const status=['pending','completed','failed','refunded','voided'].includes(t.status)?t.status:'other';
+        return `<div class="giving-transaction">
+          <div class="tx-top"><strong>${esc(t.name||'Unknown')}</strong><strong>${money(t.amount_cents)}</strong><span class="tx-status ${status}">${esc(t.status)}</span></div>
+          <small>${esc(formatDate(t.occurred_at))} · ${esc(t.method.replace(/_/g,' '))} · ${esc(t.source)}</small>
+          ${t.transaction_id?`<small class="tx-id">Transaction: ${esc(t.transaction_id)}</small>`:''}
+          ${m?.orderNo?`<small class="tx-id">Moneris order: ${esc(m.orderNo)}</small>`:''}
+          ${(v?.processorId||m?.processorId)?`<small class="tx-id">Processor transaction: ${esc(v?.processorId||m?.processorId)}</small>`:''}
+          ${v?`<div class="verify-info"><strong>${esc(v.message)}</strong><small>Last checked: ${esc(formatDate(v.checkedAt))}${v.responseCode?' · Response '+esc(v.responseCode):''}</small></div>`:''}
+          <div class="tx-actions">${m?`<button type="button" class="button small verify" data-tx="${esc(t.transaction_id)}">Verify with Moneris</button>`:''}
+          ${['failed','pending'].includes(t.status)&&t.transaction_id?`<button type="button" class="button small correct" data-tx="${esc(t.transaction_id)}" data-student="${esc(t.student_id)}">Mark completed</button>`:''}</div>
+        </div>`;
+      }).join('')||'<p>No transactions yet.</p>';
+    }
+    async function load(){try{await Promise.all([loadPeople(),loadTransactions()]);}catch{rows.textContent='Unable to load transactions. Please refresh.';}}
+    async function verify(button,body){
+      if(verifying)return;verifying=true;const original=button.textContent;button.disabled=true;button.textContent='Checking…';verifyResult.textContent='Requesting receipts from Moneris…';
+      try{
+        const r=await fetch('/api/admin/giving/verify',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+        if(r.status===401){location='/admin-login';return}
+        const x=await r.json();if(!r.ok)throw new Error(x.error||'Verification failed.');
+        if(body.allPending){const checks=x.results||[];const count=o=>checks.filter(t=>t.verification?.outcome===o).length;verifyResult.textContent=checks.length?`Checked ${checks.length}: ${count('approved')} approved, ${count('declined')} declined, ${checks.length-count('approved')-count('declined')} not confirmed.`:'No pending Moneris gifts to verify.';}
+        else verifyResult.textContent=x.verification?.message||'Verification finished.';
+        await loadTransactions();
+      }catch(e){verifyResult.textContent=e.message||'Verification failed.';}
+      finally{verifying=false;button.disabled=false;button.textContent=original;}
+    }
+    verifyAll.addEventListener('click',()=>verify(verifyAll,{allPending:true}));
     form.addEventListener('submit',async e=>{e.preventDefault();result.textContent='Saving…';const d=Object.fromEntries(new FormData(form));const r=await fetch('/api/admin/giving',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});const x=await r.json();if(r.ok){result.textContent='Saved.';form.reset();await load()}else result.textContent=x.error||'Unable to save.'});
-    rows.addEventListener('click',async e=>{const button=e.target.closest('.correct');if(!button)return;const tx=button.dataset.tx;const studentId=button.dataset.student;const note='Corrected by admin after confirmed successful Moneris receipt.';if(!confirm(`Mark ${tx} as completed?`))return;button.disabled=true;button.textContent='Updating…';const r=await fetch('/api/admin/giving',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({transactionId:tx,studentId,status:'completed',note})});const x=await r.json();if(!r.ok){alert(x.error||'Unable to update transaction.');button.disabled=false;button.textContent='Mark completed';return}await load();});
+    rows.addEventListener('click',async e=>{
+      const check=e.target.closest('.verify');if(check){await verify(check,{transactionId:check.dataset.tx});return}
+      const button=e.target.closest('.correct');if(!button||verifying)return;const tx=button.dataset.tx;const studentId=button.dataset.student;const note='Corrected by admin after confirmed successful Moneris receipt.';if(!confirm(`Have you verified the successful processor receipt for ${tx}? Mark completed?`))return;button.disabled=true;button.textContent='Updating…';try{const r=await fetch('/api/admin/giving',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({transactionId:tx,studentId,status:'completed',note})});const x=await r.json();if(!r.ok)throw new Error(x.error||'Unable to update transaction.');await loadTransactions();}catch(e){alert(e.message);button.disabled=false;button.textContent='Mark completed';}
+    });
     const dt=form.elements.occurredAt;dt.value=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);load();
   </script>
   <style>
     .giving-admin{max-width:1050px;margin:0 auto;padding:3rem 1rem}.head{display:flex;justify-content:space-between;gap:1rem;align-items:start;margin-bottom:2rem}.panel{padding:2rem;border:1px solid var(--line,#ddd);border-radius:24px;background:#fff;box-shadow:0 15px 45px rgba(0,0,0,.05);margin-bottom:1.5rem}.panel h2{margin-top:0}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}label{display:grid;gap:.35rem;margin:1rem 0;font-weight:600}input,select,textarea{font:inherit;padding:.75rem;border:1px solid #ccd1cb;border-radius:10px}.row{display:grid;gap:.2rem;padding:1rem 0;border-bottom:1px solid #e5e8e3}.row span,.row small,.hint{color:#68706a}.row small{font-size:.85rem}.button.small{justify-self:start;margin-top:.55rem;padding:.45rem .75rem;font-size:.8rem}@media(max-width:700px){.head,.grid{grid-template-columns:1fr;display:grid}.panel{padding:1.2rem}}
+    .transaction-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem}.transaction-head .button{white-space:nowrap}.giving-transaction{display:grid;gap:.4rem;border-bottom:1px solid #e5e8e3;padding:1rem 0}.tx-top{display:flex;align-items:center;flex-wrap:wrap;gap:.8rem}.tx-top strong:first-child{flex:1;min-width:10rem}.tx-status{font-size:.8rem;text-transform:capitalize;padding:.25rem .6rem;border-radius:999px;background:#eee;color:#424242;font-weight:700}.tx-status.pending{background:#fff3cf;color:#805600}.tx-status.completed{background:#e3f5e5;color:#256238}.tx-status.failed{background:#fce6e6;color:#862c2c}.tx-id{overflow-wrap:anywhere;color:#68706a}.verify-info{display:grid;gap:.2rem;background:#f5f5ef;padding:.65rem;border-radius:8px;font-size:.9rem}.verify-info small{color:#68706a}.tx-actions{display:flex;flex-wrap:wrap;gap:.5rem}.verify{color:#fff;background:#b95b25}.button:disabled{opacity:.65;cursor:wait}#verify-result{font-weight:600;color:#77502e}@media(max-width:700px){.transaction-head{display:grid}.tx-top strong:first-child{flex-basis:100%}}
   </style>
 </BaseLayout>

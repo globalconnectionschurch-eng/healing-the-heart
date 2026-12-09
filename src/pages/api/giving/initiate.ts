@@ -45,7 +45,7 @@ export const POST: APIRoute = async ({ request }) => {
     let data:any; try { data=JSON.parse(raw); } catch { data={raw:raw.slice(0,1000)}; }
     const ticket=String(data?.ticket ?? data?.response?.ticket ?? '').trim();
     if (!response.ok || !ticket) return json({error:'The payment service could not start. Please try again.'},502);
-    await env.DB.prepare('UPDATE giving_transactions SET external_reference=?,updated_at=? WHERE transaction_id=?').bind(JSON.stringify({orderNo,ticket}),now,transactionId).run();
+    await env.DB.prepare('UPDATE giving_transactions SET external_reference=?,updated_at=? WHERE transaction_id=?').bind(JSON.stringify({orderNo,ticket,environment}),now,transactionId).run();
     return json({ok:true,ticket,environment,amount:(amountCents/100).toFixed(2),transactionId});
   } catch (error) {
     console.error('Giving checkout initiation failed:', error);

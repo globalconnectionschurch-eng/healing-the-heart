@@ -20,8 +20,49 @@ import BaseLayout from '../layouts/BaseLayout.astro';
   </div></section>
   <style>.giving-section{padding-top:3rem;padding-bottom:5rem}.giving-card{max-width:650px;margin:0 auto;padding:2rem;border:1px solid var(--line,#ddd);border-radius:24px;background:var(--surface,#fff);box-shadow:0 16px 50px rgba(0,0,0,.06)}form{display:grid;gap:1rem}label{display:grid;gap:.4rem;font-weight:600}input,select{font:inherit;padding:.8rem 1rem;border:1px solid var(--line,#ccc);border-radius:10px}button{border:0;cursor:pointer}.error{color:#8a2525;margin-top:1rem}</style>
   <script is:inline>
-    const form=document.querySelector('#giving-form');const formView=document.querySelector('#form-view');const checkoutView=document.querySelector('#checkout-view');const success=document.querySelector('#success');const errorBox=document.querySelector('#error');
-    const showError=(message)=>{errorBox.textContent=message;errorBox.hidden=false;};
-    form.addEventListener('submit',async(event)=>{event.preventDefault();errorBox.hidden=true;const body=Object.fromEntries(new FormData(form).entries());try{const response=await fetch('/api/giving/initiate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...body,amount:Number(body.amount)})});const data=await response.json();if(!response.ok)return showError(data.error||'Unable to start payment.');document.querySelector('#gift-amount').textContent=`Gift amount: $${data.amount} CAD`;const script=document.createElement('script');script.src=data.environment==='prod'?'https://gateway.moneris.com/chktv2/js/chkt_v3.00.js':'https://gatewayt.moneris.com/chktv2/js/chkt_v3.00.js';script.onload=()=>{const checkout=new window.monerisCheckout();checkout.setMode(data.environment);checkout.setCheckoutDiv('monerisCheckout');checkout.setCallback('cancel_transaction',()=>checkout.closeCheckout());checkout.setCallback('error_event',()=>showError('The payment service reported an error. Please try again.'));checkout.setCallback('payment_complete',async(raw)=>{let callback=raw;try{callback=typeof raw==='string'?JSON.parse(raw):raw;}catch{}const ticket=callback?.ticket||data.ticket;checkout.closeCheckout();const confirm=await fetch('/api/giving/complete',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({transactionId:data.transactionId,ticket})});const result=await confirm.json();if(!confirm.ok||!result.paid)return showError(result.error||'We could not confirm your gift. Please contact us.');checkoutView.hidden=true;success.hidden=false;});formView.hidden=true;checkoutView.hidden=false;checkout.startCheckout(data.ticket);};script.onerror=()=>showError('The secure payment service could not be loaded.');document.head.appendChild(script);}catch{showError('Unable to connect to the payment service. Please try again.');}});
+    const form=document.querySelector('#giving-form'),formView=document.querySelector('#form-view'),checkoutView=document.querySelector('#checkout-view'),success=document.querySelector('#success'),errorBox=document.querySelector('#error');
+    const submit=form.querySelector('button[type="submit"]');
+    const showError=message=>{errorBox.textContent=message;errorBox.hidden=false;};
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();if(submit.disabled)return;submit.disabled=true;errorBox.hidden=true;
+      const body=Object.fromEntries(new FormData(form).entries());
+      try{
+        const response=await fetch('/api/giving/initiate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...body,amount:Number(body.amount)})});
+        const data=await response.json();
+        if(!response.ok){showError(data.error||'Unable to start payment.');submit.disabled=false;return;}
+        document.querySelector('#gift-amount').textContent=`Gift amount: $${data.amount} CAD`;
+        const script=document.createElement('script');
+        script.src=data.environment==='prod'?'https://gateway.moneris.com/chktv2/js/chkt_v3.00.js':'https://gatewayt.moneris.com/chktv2/js/chkt_v3.00.js';
+        script.onload=()=>{
+          const checkout=new window.monerisCheckout();checkout.setMode(data.environment);checkout.setCheckoutDiv('monerisCheckout');
+          let confirmed=false, checking=null;
+          const confirmPayment=()=>{
+            if(confirmed)return Promise.resolve(true);
+            if(checking)return checking;
+            checking=(async()=>{
+              try{
+                const response=await fetch('/api/giving/complete',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({transactionId:data.transactionId,ticket:data.ticket})});
+                const result=await response.json();
+                if(response.ok&&result.paid){confirmed=true;return true;}
+                if(response.status===402)showError(result.error||'Your gift was declined.');
+                else showError('Payment confirmation is pending. We will check with Moneris automatically. Please do not pay again until verified.');
+                return false;
+              }catch{showError('Payment confirmation is pending. We will check automatically. Please do not pay again until verified.');return false;}
+              finally{checking=null;}
+            })();return checking;
+          };
+          checkout.setCallback('payment_receipt',()=>{void confirmPayment();});
+          checkout.setCallback('payment_complete',async()=>{
+            checkout.closeCheckout();const paid=await confirmPayment();
+            if(paid){errorBox.hidden=true;checkoutView.hidden=true;success.hidden=false;}
+          });
+          checkout.setCallback('cancel_transaction',()=>{checkout.closeCheckout();checkoutView.hidden=true;formView.hidden=false;submit.disabled=false;});
+          checkout.setCallback('error_event',()=>showError('The payment service reported an error. If you submitted payment, wait for confirmation before trying again.'));
+          formView.hidden=true;checkoutView.hidden=false;checkout.startCheckout(data.ticket);
+        };
+        script.onerror=()=>{showError('The secure payment service could not be loaded.');submit.disabled=false;};
+        document.head.appendChild(script);
+      }catch{showError('Unable to connect to the payment service. Please try again.');submit.disabled=false;}
+    });
   </script>
 </BaseLayout>

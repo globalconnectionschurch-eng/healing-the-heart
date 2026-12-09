@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { isAdminRequest, json, nowIso } from '../../../lib/server';
+import { givingReference, isMonerisGiving } from '../../../lib/giving-reconciliation';
 
 export const prerender = false;
 
@@ -31,7 +32,13 @@ export const GET: APIRoute = async ({ request, url }) => {
   const rows = studentId
     ? await env.DB.prepare(`SELECT g.*,s.name,s.email FROM giving_transactions g JOIN students s ON s.id=g.student_id WHERE g.student_id=? ORDER BY g.occurred_at DESC`).bind(studentId).all<any>()
     : await env.DB.prepare(`SELECT g.*,s.name,s.email FROM giving_transactions g JOIN students s ON s.id=g.student_id ORDER BY g.occurred_at DESC LIMIT 500`).all<any>();
-  return json({ transactions: rows.results ?? [] });
+  return json({ transactions: (rows.results ?? []).map(t=>{
+    if(!isMonerisGiving(t)) return t;
+    const ref=givingReference(t.external_reference);
+    // Do not expose the checkout ticket to the admin browser.
+    const {external_reference,...safe}=t;
+    return {...safe,moneris:{orderNo:ref.orderNo??null,processorId:ref.transactionId??null,verification:ref.verification??null}};
+  }) });
 };
 
 export const POST: APIRoute = async ({ request }) => {
