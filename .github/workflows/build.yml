@@ -15,5 +15,6 @@ jobs:
         with:
           node-version: 22
       - run: npm install
+      - run: node --experimental-sqlite --experimental-strip-types --test tests/giving-initiate.test.mjs
       - run: npm run check
       - run: npm run build
