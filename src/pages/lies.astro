@@ -1,5 +1,6 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import ContactVerification from '../components/ContactVerification.astro';
 ---
 
 <BaseLayout title="Healing Tools | Healing the Heart" description="Instructions, the Lie and Emotional Needs tool, and an interactive feelings wheel for Healing the Heart.">
@@ -56,9 +57,10 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         <form id="facilitator-form" class="facilitator-form" method="post" action="/api/contact">
           <input class="honeypot" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
           <input type="hidden" name="topic" value="Lie / Emotional Needs Tool - Facilitator Request" />
-          <label>Name<input name="name" required autocomplete="name" /></label>
-          <label>Email Address<input type="email" name="email" required autocomplete="email" /></label>
-          <label>What's on your mind?<textarea name="message" required></textarea></label>
+          <label>Name<input name="name" required maxlength="150" autocomplete="name" /></label>
+          <label>Email Address<input type="email" name="email" required maxlength="254" autocomplete="email" /></label>
+          <label>What's on your mind?<textarea name="message" required maxlength="5000"></textarea></label>
+          <ContactVerification />
           <button class="button primary" type="submit">Send to a Facilitator</button>
           <p id="facilitator-status" class="form-status" hidden aria-live="polite"></p>
         </form>
@@ -209,6 +211,11 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     const facilitatorStatus = document.querySelector('#facilitator-status');
     facilitatorForm?.addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (!new FormData(facilitatorForm).get('cf-turnstile-response')) {
+        facilitatorStatus.textContent = 'Please complete the security check, or wait a moment for it to load. If it does not load, email healingtheheart.ca@gmail.com directly.';
+        facilitatorStatus.hidden = false;
+        return;
+      }
       const button = facilitatorForm.querySelector('button[type="submit"]');
       button.disabled = true;
       button.textContent = 'Sending…';
@@ -224,6 +231,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         facilitatorStatus.textContent = error instanceof Error ? error.message : 'We could not send your message.';
         facilitatorStatus.hidden = false;
       } finally {
+        try { window.turnstile?.reset(facilitatorForm.querySelector('.cf-turnstile')); } catch {}
         button.disabled = false;
         button.textContent = 'Send to a Facilitator';
       }

@@ -1,0 +1,7 @@
+---
+/* Public site key; the matching secret is stored only in Cloudflare Worker secrets. */
+const sitekey = '0x4AAAAAAGn9ehZEQoV1EQ_W';
+---
+<div class="cf-turnstile" data-sitekey={sitekey} data-action="contact" data-appearance="interaction-only" data-size="compact" data-refresh-expired="auto"></div>
+<script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<noscript><p>Please enable JavaScript or contact us directly at <a href="mailto:healingtheheart.ca@gmail.com">healingtheheart.ca@gmail.com</a>.</p></noscript>
